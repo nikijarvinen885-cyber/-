@@ -1,7 +1,7 @@
 import {
-    ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder,
+    ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle,
     ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, OverwriteType, PermissionFlagsBits,
-    RoleSelectMenuBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+    StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { logger } from '../../utils/logger.js';
@@ -18,8 +18,6 @@ const TOPICS = [
     { value: 'other', label: 'Other', emoji: '❓', description: 'Anything else' },
 ];
 
-const DEFAULT_TITLE = '🎫 Support Center';
-const DEFAULT_MESSAGE = 'Need help? Choose a topic from the menu below and a private ticket will be opened for you.\n\n> Describe your issue clearly so our team can help you faster.';
 const creating = new Set();
 
 const embed = (color, title, description) => new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
@@ -41,66 +39,43 @@ async function saveConfig(interaction, changes) {
 
 // ---------- Views ----------
 
-export function buildDashboard(c, notice) {
-    const channel = (id, fallback = '`Not set`') => (id ? `<#${id}>` : fallback);
-    const view = embed(COLORS.main, '🎛️ Ticket Dashboard',
-        `${notice ? `${notice}\n\n` : ''}Manage your ticket system here.\n**Quick start:** pick a staff role → set the channels → send the panel.`)
-        .addFields(
-            { name: '📨 Panel channel', value: channel(c.ticketPanelChannelId), inline: true },
-            { name: '📂 Open tickets', value: channel(c.ticketCategoryId, '`Automatic`'), inline: true },
-            { name: '🗄️ Closed tickets', value: channel(c.ticketClosedCategoryId, '`Stay in place`'), inline: true },
-            { name: '🛡️ Staff role', value: c.ticketStaffRoleId ? `<@&${c.ticketStaffRoleId}>` : '`Not set`', inline: true },
-            { name: '📋 Log channel', value: channel(c.ticketLogChannelId), inline: true },
-            { name: '🔢 Limit per user', value: `\`${c.maxTicketsPerUser || 3}\``, inline: true },
-        );
-
-    const roles = new RoleSelectMenuBuilder().setCustomId('tk.set_role').setPlaceholder('🛡️ Select the staff role');
-    const limit = new StringSelectMenuBuilder().setCustomId('tk.set_limit').setPlaceholder('🔢 Max open tickets per user')
-        .addOptions([1, 2, 3, 4, 5, 10].map((n) => ({ label: `${n} open ticket(s)`, value: String(n) })));
-    const dm = c.dmOnClose !== false;
-
-    return {
-        embeds: [view],
-        components: [
-            row(roles),
-            row(limit),
-            row(
-                button('channels', 'Channels', '📁', ButtonStyle.Primary),
-                button('texts', 'Edit Texts', '✏️', ButtonStyle.Primary),
-                button('dm', `DM on close: ${dm ? 'On' : 'Off'}`, '✉️', dm ? ButtonStyle.Success : ButtonStyle.Secondary),
-            ),
-            row(
-                button('send', 'Send / Update Panel', '🚀', ButtonStyle.Success),
-                button('home', 'Refresh', '🔄'),
-                button('reset', 'Delete System', '🗑️', ButtonStyle.Danger),
-            ),
-        ],
-    };
-}
-
-function buildChannelPage() {
-    const select = (id, placeholder, type) => row(new ChannelSelectMenuBuilder()
-        .setCustomId(`tk.set_${id}`).setPlaceholder(placeholder).setChannelTypes(type));
-    return {
-        embeds: [embed(COLORS.main, '📁 Channel Settings', 'Choose each channel or category below. Changes are saved instantly.')],
-        components: [
-            select('panel', '📨 Panel channel', ChannelType.GuildText),
-            select('category', '📂 Category for open tickets', ChannelType.GuildCategory),
-            select('closed', '🗄️ Category for closed tickets', ChannelType.GuildCategory),
-            select('log', '📋 Log channel (make it staff only)', ChannelType.GuildText),
-            row(button('home', 'Back', '⬅️')),
-        ],
-    };
-}
-
-function buildPanel(c) {
+export function buildPanel(guild) {
     const menu = new StringSelectMenuBuilder().setCustomId('tk.open')
-        .setPlaceholder((c.ticketButtonLabel || '📩 Select a topic to open a ticket').slice(0, 150))
+        .setPlaceholder('📩 Select a topic to open a ticket...')
         .addOptions(TOPICS);
-    return {
-        embeds: [embed(COLORS.main, c.ticketPanelTitle || DEFAULT_TITLE, c.ticketPanelMessage || DEFAULT_MESSAGE)],
-        components: [row(menu)],
-    };
+    const list = TOPICS.map((t) => `${t.emoji} **${t.label}**\n╰ ${t.description}`).join('\n\n');
+    const view = embed(COLORS.main, '🎫 ・ SUPPORT CENTER',
+        `**Welcome to ${guild.name} support!**\nNeed help? Pick a topic from the menu below and we will open a **private ticket** just for you.\n\n━━━━━━━━━━━━━━━━━━━━\n\n${list}\n\n━━━━━━━━━━━━━━━━━━━━`)
+        .addFields(
+            { name: '📌 Before you open', value: '> Describe your issue clearly\n> Add screenshots if you can', inline: true },
+            { name: '⏱️ After you open', value: '> Our staff will reply soon\n> Please do not spam pings', inline: true },
+        )
+        .setFooter({ text: `${guild.name} • Ticket System` })
+        .setTimestamp();
+    const icon = guild.iconURL({ size: 256 });
+    if (icon) view.setThumbnail(icon);
+    return { embeds: [view], components: [row(menu)] };
+}
+
+export async function sendPanel(interaction, staffRole) {
+    const c = await loadConfig(interaction);
+    if (c.ticketPanelChannelId && c.ticketPanelMessageId) {
+        const old = await interaction.guild.channels.fetch(c.ticketPanelChannelId).catch(() => null);
+        await old?.messages.delete(c.ticketPanelMessageId).catch(() => {});
+    }
+    const message = await interaction.channel.send(buildPanel(interaction.guild));
+    await saveConfig(interaction, {
+        ticketPanelChannelId: interaction.channelId,
+        ticketPanelMessageId: message.id,
+        ...(staffRole && { ticketStaffRoleId: staffRole.id }),
+    });
+}
+
+// Matches fancy fonts too: "𝑻𝒊𝒄𝒌𝒆𝒕" normalizes to "ticket"
+function findTicketCategory(guild) {
+    const categories = [...guild.channels.cache.filter((ch) => ch.type === ChannelType.GuildCategory).values()];
+    const plain = (ch) => ch.name.normalize('NFKC').toLowerCase();
+    return categories.find((ch) => plain(ch).trim() === 'ticket') ?? categories.find((ch) => plain(ch).includes('ticket'));
 }
 
 const controls = (closed) => row(...(closed
@@ -166,11 +141,8 @@ async function createTicket(interaction, topicValue) {
             return interaction.editReply(`❌ You already have ${open.size} open ticket(s): ${open.map(String).join(', ')}`);
         }
 
-        let parent = c.ticketCategoryId ? guild.channels.cache.get(c.ticketCategoryId) : null;
-        if (!parent) {
-            parent = await guild.channels.create({ name: 'Tickets', type: ChannelType.GuildCategory });
-            await saveConfig(interaction, { ticketCategoryId: parent.id });
-        }
+        const parent = findTicketCategory(guild)
+            ?? await guild.channels.create({ name: '𝑻𝒊𝒄𝒌𝒆𝒕', type: ChannelType.GuildCategory });
 
         const allow = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
             PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles];
@@ -183,7 +155,7 @@ async function createTicket(interaction, topicValue) {
         if (staff) overwrites.push({ id: staff.id, type: OverwriteType.Role, allow });
 
         const channel = await guild.channels.create({
-            name: `${topic.value}-${user.username}`.slice(0, 100),
+            name: `${topic.emoji}・${topic.label}-${user.username}`.slice(0, 100),
             type: ChannelType.GuildText,
             parent: parent.id,
             topic: `ticket:${user.id}:${topic.value}`,
@@ -264,81 +236,6 @@ async function handleTicketButton(interaction, action) {
     }
 }
 
-// ---------- Dashboard actions ----------
-
-async function handleDashboard(interaction, action) {
-    if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
-        return interaction.reply(whisper('❌ You need the **Manage Channels** permission.'));
-    }
-
-    if (action === 'texts') {
-        const c = await loadConfig(interaction);
-        return interaction.showModal(new ModalBuilder().setCustomId('tk.texts_save').setTitle('Edit panel texts').addComponents(
-            input('title', 'Panel title', TextInputStyle.Short, c.ticketPanelTitle || DEFAULT_TITLE, 100),
-            input('message', 'Panel message', TextInputStyle.Paragraph, c.ticketPanelMessage || DEFAULT_MESSAGE, 2000),
-            input('placeholder', 'Menu placeholder', TextInputStyle.Short, c.ticketButtonLabel || 'Select a topic to open a ticket', 100),
-        ));
-    }
-
-    await interaction.deferUpdate();
-    if (action === 'channels') return interaction.editReply(buildChannelPage());
-
-    let c = await loadConfig(interaction);
-    let notice;
-    const keys = {
-        set_role: 'ticketStaffRoleId', set_panel: 'ticketPanelChannelId', set_category: 'ticketCategoryId',
-        set_closed: 'ticketClosedCategoryId', set_log: 'ticketLogChannelId',
-    };
-
-    if (keys[action]) {
-        const changes = { [keys[action]]: interaction.values[0] };
-        if (action === 'set_panel' && interaction.values[0] !== c.ticketPanelChannelId) {
-            if (c.ticketPanelMessageId) {
-                const old = await interaction.guild.channels.fetch(c.ticketPanelChannelId).catch(() => null);
-                await old?.messages.delete(c.ticketPanelMessageId).catch(() => {});
-            }
-            changes.ticketPanelMessageId = null;
-        }
-        c = await saveConfig(interaction, changes);
-        notice = '✅ Saved. Press **Send / Update Panel** if the panel needs updating.';
-    } else if (action === 'set_limit') {
-        c = await saveConfig(interaction, { maxTicketsPerUser: Number(interaction.values[0]) });
-        notice = '✅ Limit saved.';
-    } else if (action === 'dm') {
-        c = await saveConfig(interaction, { dmOnClose: c.dmOnClose === false });
-    } else if (action === 'texts_save') {
-        c = await saveConfig(interaction, {
-            ticketPanelTitle: interaction.fields.getTextInputValue('title'),
-            ticketPanelMessage: interaction.fields.getTextInputValue('message'),
-            ticketButtonLabel: interaction.fields.getTextInputValue('placeholder'),
-        });
-        notice = '✅ Texts saved. Press **Send / Update Panel** to publish them.';
-    } else if (action === 'send') {
-        const target = c.ticketPanelChannelId && await interaction.guild.channels.fetch(c.ticketPanelChannelId).catch(() => null);
-        if (!target) {
-            notice = '⚠️ Set the panel channel first (**Channels** button).';
-        } else {
-            const old = c.ticketPanelMessageId && await target.messages.fetch(c.ticketPanelMessageId).catch(() => null);
-            const message = old ? await old.edit(buildPanel(c)) : await target.send(buildPanel(c));
-            c = await saveConfig(interaction, { ticketPanelMessageId: message.id });
-            notice = `✅ Panel is live in ${target}.`;
-        }
-    } else if (action === 'reset') {
-        return interaction.editReply({
-            embeds: [embed(COLORS.danger, '⚠️ Delete ticket system?', 'This removes the panel and all settings. Existing ticket channels are kept.')],
-            components: [row(button('confirm_reset', 'Yes, delete', '🗑️', ButtonStyle.Danger), button('home', 'Cancel', '⬅️'))],
-        });
-    } else if (action === 'confirm_reset') {
-        const target = c.ticketPanelChannelId && await interaction.guild.channels.fetch(c.ticketPanelChannelId).catch(() => null);
-        if (target && c.ticketPanelMessageId) await target.messages.delete(c.ticketPanelMessageId).catch(() => {});
-        c = await saveConfig(interaction, Object.fromEntries([...Object.values(keys), 'ticketPanelMessageId',
-            'ticketPanelMessage', 'ticketPanelTitle', 'ticketButtonLabel', 'maxTicketsPerUser', 'dmOnClose'].map((k) => [k, null])));
-        notice = '🗑️ Ticket system deleted.';
-    }
-
-    return interaction.editReply(buildDashboard(c, notice));
-}
-
 // ---------- Router ----------
 
 export async function handleTicketInteraction(interaction) {
@@ -358,8 +255,6 @@ export async function handleTicketInteraction(interaction) {
             await createTicket(interaction, extra);
         } else if (['claim', 'close', 'confirm_close', 'reopen', 'delete'].includes(action)) {
             await handleTicketButton(interaction, action);
-        } else {
-            await handleDashboard(interaction, action);
         }
     } catch (error) {
         logger.error('Ticket interaction failed', { action, error: error.message, stack: error.stack });
