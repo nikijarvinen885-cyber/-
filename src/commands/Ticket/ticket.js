@@ -1,6 +1,13 @@
-import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
-import { buildDashboard } from '../../services/ticketSystem.js';
+import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, Client, Events } from 'discord.js';
+import { buildDashboard, handleTicketInteraction } from './ticketSystem.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
+
+// Commands are loaded before login, so attach the ticket button/menu listener when the bot logs in
+const originalLogin = Client.prototype.login;
+Client.prototype.login = function (...args) {
+    this.on(Events.InteractionCreate, handleTicketInteraction);
+    return originalLogin.apply(this, args);
+};
 
 export default {
     data: new SlashCommandBuilder()

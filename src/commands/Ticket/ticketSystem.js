@@ -3,8 +3,8 @@ import {
     ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, OverwriteType, PermissionFlagsBits,
     RoleSelectMenuBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
-import { getGuildConfig, setGuildConfig } from './config/guildConfig.js';
-import { logger } from '../utils/logger.js';
+import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
+import { logger } from '../../utils/logger.js';
 
 const COLORS = { main: 0x5865f2, success: 0x57f287, warning: 0xfee75c, danger: 0xed4245 };
 
@@ -25,7 +25,7 @@ const creating = new Set();
 const embed = (color, title, description) => new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
 const row = (...components) => new ActionRowBuilder().addComponents(...components);
 const button = (id, label, emoji, style = ButtonStyle.Secondary) =>
-    new ButtonBuilder().setCustomId(`tk:${id}`).setLabel(label).setEmoji(emoji).setStyle(style);
+    new ButtonBuilder().setCustomId(`tk.${id}`).setLabel(label).setEmoji(emoji).setStyle(style);
 const whisper = (content) => ({ content, flags: MessageFlags.Ephemeral });
 const noPing = { parse: [] };
 
@@ -54,8 +54,8 @@ export function buildDashboard(c, notice) {
             { name: '🔢 Limit per user', value: `\`${c.maxTicketsPerUser || 3}\``, inline: true },
         );
 
-    const roles = new RoleSelectMenuBuilder().setCustomId('tk:set_role').setPlaceholder('🛡️ Select the staff role');
-    const limit = new StringSelectMenuBuilder().setCustomId('tk:set_limit').setPlaceholder('🔢 Max open tickets per user')
+    const roles = new RoleSelectMenuBuilder().setCustomId('tk.set_role').setPlaceholder('🛡️ Select the staff role');
+    const limit = new StringSelectMenuBuilder().setCustomId('tk.set_limit').setPlaceholder('🔢 Max open tickets per user')
         .addOptions([1, 2, 3, 4, 5, 10].map((n) => ({ label: `${n} open ticket(s)`, value: String(n) })));
     const dm = c.dmOnClose !== false;
 
@@ -80,7 +80,7 @@ export function buildDashboard(c, notice) {
 
 function buildChannelPage() {
     const select = (id, placeholder, type) => row(new ChannelSelectMenuBuilder()
-        .setCustomId(`tk:set_${id}`).setPlaceholder(placeholder).setChannelTypes(type));
+        .setCustomId(`tk.set_${id}`).setPlaceholder(placeholder).setChannelTypes(type));
     return {
         embeds: [embed(COLORS.main, '📁 Channel Settings', 'Choose each channel or category below. Changes are saved instantly.')],
         components: [
@@ -94,7 +94,7 @@ function buildChannelPage() {
 }
 
 function buildPanel(c) {
-    const menu = new StringSelectMenuBuilder().setCustomId('tk:open')
+    const menu = new StringSelectMenuBuilder().setCustomId('tk.open')
         .setPlaceholder((c.ticketButtonLabel || '📩 Select a topic to open a ticket').slice(0, 150))
         .addOptions(TOPICS);
     return {
@@ -273,7 +273,7 @@ async function handleDashboard(interaction, action) {
 
     if (action === 'texts') {
         const c = await loadConfig(interaction);
-        return interaction.showModal(new ModalBuilder().setCustomId('tk:texts_save').setTitle('Edit panel texts').addComponents(
+        return interaction.showModal(new ModalBuilder().setCustomId('tk.texts_save').setTitle('Edit panel texts').addComponents(
             input('title', 'Panel title', TextInputStyle.Short, c.ticketPanelTitle || DEFAULT_TITLE, 100),
             input('message', 'Panel message', TextInputStyle.Paragraph, c.ticketPanelMessage || DEFAULT_MESSAGE, 2000),
             input('placeholder', 'Menu placeholder', TextInputStyle.Short, c.ticketButtonLabel || 'Select a topic to open a ticket', 100),
@@ -342,13 +342,13 @@ async function handleDashboard(interaction, action) {
 // ---------- Router ----------
 
 export async function handleTicketInteraction(interaction) {
-    if (!interaction.inCachedGuild() || !interaction.customId?.startsWith('tk:')) return;
-    const [, action, extra] = interaction.customId.split(':');
+    if (!interaction.inCachedGuild() || !interaction.customId?.startsWith('tk.')) return;
+    const [, action, extra] = interaction.customId.split('.');
 
     try {
         if (action === 'open') {
             const topic = TOPICS.find((t) => t.value === interaction.values[0]);
-            await interaction.showModal(new ModalBuilder().setCustomId(`tk:create:${topic.value}`).setTitle(topic.label).addComponents(
+            await interaction.showModal(new ModalBuilder().setCustomId(`tk.create.${topic.value}`).setTitle(topic.label).addComponents(
                 input('subject', 'Subject', TextInputStyle.Short, '', 100),
                 input('details', 'Describe your issue', TextInputStyle.Paragraph, '', 1000),
             ));
