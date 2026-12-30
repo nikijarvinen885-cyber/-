@@ -1,0 +1,9 @@
+import { Events } from 'discord.js';
+import { handleTicketInteraction } from '../services/ticketSystem.js';
+
+export default {
+    name: Events.InteractionCreate,
+    async execute(interaction) {
+        await handleTicketInteraction(interaction);
+    },
+};
